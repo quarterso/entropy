@@ -1,0 +1,58 @@
+Entropy: is my process good enough? (about ten minutes)
+
+1. Open Entropy.exe. Press Open file and pick shaft.csv from the folder "examples\capability".
+   This is 40 measurements of a shaft diameter in mm. The limits are 9.90 and 10.10 (they are in checks.toml, next to it).
+2. Click the column "diameter", then the Plot tab, then the chip "Capability" on the right.
+   You should see PASS, with the smaller of Cpk and Ppk, and how far it is above 1.33. Under it: Cp, Cpk, Pp, Ppk and the spread.
+3. Open shaft-tight.csv (the same 40 values, limits 9.98 and 10.02, much tighter) and turn Capability on.
+   You should see FAIL, and by how much it is below 1.33.
+4. Open shaft-few.csv (only 12 values) and turn Capability on.
+   You should see "Not checked: 12 values, and 30 are the least". Entropy shows the indices but does not call 12 values good or bad.
+5. Open any table without limits and turn Capability on: "Not checked: There is no limit for this column."
+6. With a table open, use Save report. The page has a line "Capability" with PASS, FAIL or Not checked, and the margin.
+7. On the command line: Entropy.exe --cli capability examples\capability\shaft.csv diameter
+   It prints the same words and ends with 0 (pass), 1 (fail) or 5 (not checked). Add --required 1.67 to ask for more.
+
+What to tell us: did the answer match what you expected? Was any word unclear?
+Nothing is ever called PASS when Entropy is unsure: few values, a cell that is not a number, values that are clearly not normal.
+
+----------------------------------------------------------------------
+
+Entropy: are my values normal? (about ten minutes)
+
+1. Open Entropy.exe. Press Open file and pick shaft.csv from the folder "examples\normality".
+   This is 40 measurements of a shaft diameter.
+2. Click the column "diameter", then the Plot tab, then the chip "Normality" on the right.
+   You should see PASS with a p-value and how far it is above 0.05. Under it: skewness, kurtosis and the test number.
+   PASS means "no sign that the values are not normal". A test cannot prove it, and the page says so.
+3. Open waits.csv (50 waiting times, a few short and a few very long) and turn Normality on.
+   You should see FAIL, and how far under 0.05 the p-value is.
+4. Open shaft-few.csv (only 12 values) and turn Normality on.
+   You should see "Not checked: 12 values, and 30 are the least". The skewness and kurtosis are shown and nothing is judged.
+5. With Normality on, use Save report. The page has a line "Normality" with PASS, FAIL or Not checked, and the margin.
+6. On the command line: Entropy.exe --cli normality examples\\normality\\waits.csv "wait (s)"
+   It prints the same words and ends with 0 (pass), 1 (fail) or 5 (not checked).
+
+What to tell us: did the answer match what you expected? Was any word unclear?
+Nothing is called PASS when Entropy is unsure: few values, a cell that is not a number, values that do not vary.
+
+----------------------------------------------------------------------
+
+Entropy: is my average on target? (about ten minutes)
+
+1. Open Entropy.exe. Press Open file and pick fill.csv from the folder "examples\mean".
+   This is 36 fill weights in grams. The target is 500 (it is in checks.toml, next to it, as "target = 500").
+2. Click the column "fill", then the Plot tab, then the chip "Mean on target" on the right.
+   You should see PASS: the mean (500.0) with its 95 % interval 499.78 to 500.22, and the target inside it, 0.22 from the nearer end.
+   PASS means "the mean is not shown to be off target". A wide interval passes a target far away, so look at its width.
+3. Open fill-off.csv (the same fills, all 0.9 g heavier) and turn it on.
+   You should see FAIL, with the target 0.68 outside the interval.
+4. Open fill-few.csv (only 4 values) and turn it on.
+   You should see "Not checked: 4 values, and 5 are the least". The mean and interval are shown, and nothing is called on or off target.
+5. Open any table without a target and turn it on: "Not checked: there is no target for this column".
+6. With it on, use Save report. The page has a line "Mean" with PASS, FAIL or Not checked, and the margin.
+7. On the command line: Entropy.exe --cli mean examples\mean\fill-off.csv fill
+   It prints the same words and ends with 0 (pass), 1 (fail) or 5 (not checked). Add --target 501 to ask for another target.
+
+What to tell us: did the answer match what you expected? Was any word unclear?
+Nothing is called PASS when Entropy is unsure: few values, a cell that is not a number, values that do not vary, no target.

@@ -1,0 +1,15 @@
+[[table]]
+files = "ozone.csv"
+[table.column.reading]
+fit_r2 = 0.9999
+fit_residual = 1.0
+
+[[table]]
+files = "ozone-few.csv"
+[table.column.reading]
+fit_r2 = 0.9
+
+[[table]]
+files = "ozone-bent.csv"
+[table.column.reading]
+fit_r2 = 0.9

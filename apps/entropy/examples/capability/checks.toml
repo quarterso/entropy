@@ -1,0 +1,17 @@
+[[table]]
+files = "shaft.csv"
+[table.column.diameter]
+least = 9.90
+most = 10.10
+
+[[table]]
+files = "shaft-tight.csv"
+[table.column.diameter]
+least = 9.98
+most = 10.02
+
+[[table]]
+files = "shaft-few.csv"
+[table.column.diameter]
+least = 9.90
+most = 10.10

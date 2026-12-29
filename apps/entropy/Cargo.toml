@@ -1,0 +1,50 @@
+[package]
+name = "entropy"
+version = "0.1.8"
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "entropy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "entropy"
+path = "src/main.rs"
+required-features = ["sql"]
+
+[features]
+default = ["sql"]
+# The SQL engine is large, and only the command line needs it here. Who uses the library alone, such as Kernel when it
+# tells what changed in a table, leaves it out.
+sql = ["dep:quarter-query", "dep:quarter-learn", "dep:chrono", "dep:ureq", "dep:rustls", "dep:rustls-native-certs", "dep:resvg"]
+
+[dependencies]
+quarter-explain = { path = "../../crates/explain" }
+toml = "1"
+quarter-shell = { workspace = true }
+quarter-engine = { workspace = true }
+quarter-report = { path = "../../crates/report" }
+quarter-fit = { path = "../../crates/fit" }
+# Reads what Voltage hands over: measurements of several units.
+quarter-link = { path = "../../crates/link" }
+# The versions of a file, as the window has them.
+quarter-versions = { path = "../../crates/versions" }
+# Reads .xlsx: a zip of XML.
+quick-xml = "0.41"
+# Patterns for `entropy text`. Already built for the SQL engine; named here because Entropy uses it itself.
+regex = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quarter-query = { path = "../../crates/query", optional = true }
+quarter-learn = { path = "../../crates/learn", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"], optional = true }
+# One request for each `entropy fetch`, and none by itself. The same client as quarter-account, with ring and the certificates of
+# the computer as quarter-query has them: the `rustls` feature of ureq would bring aws-lc and a list under CDLA into the app.
+ureq = { version = "=3.6.0", optional = true, default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = { version = "0.8", optional = true }
+# Draws an SVG as a PNG. Already built for the window. Without files or pictures from outside: only shapes and letters.
+resvg = { version = "0.49", optional = true, default-features = false, features = ["text"] }
+serde = { workspace = true }
+serde_json = { workspace = true }

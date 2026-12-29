@@ -1,0 +1,14 @@
+[[table]]
+files = "fill.csv"
+[table.column.fill]
+target = 500
+
+[[table]]
+files = "fill-off.csv"
+[table.column.fill]
+target = 500
+
+[[table]]
+files = "fill-few.csv"
+[table.column.fill]
+target = 500

@@ -1,0 +1,18 @@
+[package]
+name = "quarter-query"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "SQL over files: CSV, Parquet and JSON lines, on this computer and without a server. Only Entropy has it, because it is large."
+
+[dependencies]
+datafusion = { version = "50", default-features = false, features = ["parquet", "nested_expressions", "regex_expressions", "string_expressions", "datetime_expressions", "unicode_expressions", "math_expressions"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false }
+rusqlite = { version = "0.41", features = ["bundled"] }
+tokio-postgres = "0.7"
+tokio-postgres-rustls = { version = "0.13", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"

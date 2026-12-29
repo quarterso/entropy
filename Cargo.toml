@@ -1,0 +1,93 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/entropy",
+    "apps/entropy-ui",
+    "crates/account",
+    "crates/engine",
+    "crates/explain",
+    "crates/fit",
+    "crates/kit",
+    "crates/launch",
+    "crates/learn",
+    "crates/link",
+    "crates/plan",
+    "crates/query",
+    "crates/report",
+    "crates/settings",
+    "crates/shell",
+    "crates/solid",
+    "crates/units",
+    "crates/versions",
+    "crates/wave",
+]
+
+[workspace.package]
+version = "0.0.5"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+quarter-engine = { path = "crates/engine" }
+quarter-shell = { path = "crates/shell" }
+
+[profile.release]
+strip = true
+lto = "thin"
+# One unit per crate: the compiler sees a whole crate at once, so the programs are smaller and no slower. Builds take longer.
+codegen-units = 1
+
+# Made for size: these run once per task, not once per row or frame.
+[profile.release.package.datafusion]
+opt-level = "s"
+[profile.release.package.datafusion-sql]
+opt-level = "s"
+[profile.release.package.sqlparser]
+opt-level = "s"
+[profile.release.package.datafusion-optimizer]
+opt-level = "s"
+[profile.release.package.datafusion-physical-optimizer]
+opt-level = "s"
+[profile.release.package.datafusion-expr]
+opt-level = "s"
+[profile.release.package.datafusion-expr-common]
+opt-level = "s"
+[profile.release.package.datafusion-catalog]
+opt-level = "s"
+[profile.release.package.datafusion-catalog-listing]
+opt-level = "s"
+[profile.release.package.datafusion-datasource]
+opt-level = "s"
+[profile.release.package.datafusion-datasource-csv]
+opt-level = "s"
+[profile.release.package.datafusion-datasource-json]
+opt-level = "s"
+[profile.release.package.datafusion-datasource-parquet]
+opt-level = "s"
+[profile.release.package.datafusion-session]
+opt-level = "s"
+[profile.release.package.datafusion-pruning]
+opt-level = "s"
+[profile.release.package.datafusion-common]
+opt-level = "s"
+[profile.release.package.datafusion-execution]
+opt-level = "s"
+[profile.release.package.datafusion-functions-table]
+opt-level = "s"
+[profile.release.package.datafusion-functions-nested]
+opt-level = "s"
+[profile.release.package.datafusion-functions-window]
+opt-level = "s"
+[profile.release.package.datafusion-functions-window-common]
+opt-level = "s"
+[profile.release.package.arrow-json]
+opt-level = "s"
+[profile.release.package.arrow-csv]
+opt-level = "s"
+[profile.release.package.arrow-ipc]
+opt-level = "s"
+[profile.release.package.object_store]
+opt-level = "s"
