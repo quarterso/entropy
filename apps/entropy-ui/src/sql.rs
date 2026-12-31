@@ -252,7 +252,7 @@ impl Entropy {
     /// Shows the place for the address of a server, or takes it away.
     pub fn ask_server(&mut self, cx: &mut Context<Self>) {
         // The address stands beside the tables, which the start page, two lists and the boards do not show.
-        let seen = !matches!(self.page, crate::state::Page::Home | crate::state::Page::Lists | crate::state::Page::Units);
+        let seen = !matches!(self.page, crate::state::Page::Home | crate::state::Page::Lists | crate::state::Page::Units | crate::state::Page::Clean | crate::state::Page::Analyses);
         if seen && let Some(a) = self.sql.address.take() {
             // It comes back with the next press, and is written to no file: it may have a password in it.
             self.sql.draft = a.read(cx).text().to_string();

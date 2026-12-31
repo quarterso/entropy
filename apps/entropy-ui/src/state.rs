@@ -31,6 +31,10 @@ pub enum Page {
     Lists,
     /// Boards measured by Voltage, pooled.
     Units,
+    /// A table cleaned step by step.
+    Clean,
+    /// Every analysis, as a form.
+    Analyses,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -171,6 +175,9 @@ pub struct Entropy {
     pub lists: Option<crate::lists::Lists>,
     /// Boards that Voltage handed over, pooled: worst unit, spread, yield.
     pub units: Option<crate::units::UnitsView>,
+    /// The table that is being cleaned step by step, and its steps.
+    pub clean: Option<crate::clean::Clean>,
+    pub analyses: Option<crate::analyse::Analyses>,
     /// What gets the keys with the next picture.
     pub want: Option<FocusHandle>,
     /// How often a pipeline was set to run by itself.
@@ -533,7 +540,7 @@ impl Entropy {
         })
         .detach();
         let dressed = theme.clone();
-        let mut s = Entropy { focus, menu, theme, page: Page::Home, tables: vec![], front: 0, show: Show::Plot, slide: std::cell::Cell::new(quarter_kit::Glide::at(0.)), odd_open: false, chart, scroll: UniformListScrollHandle::new(), bar: BarState::new(cx), recent, notice: None, jobs: 0, sql, book: None, pipe: None, lists: None, units: None, want: None, watches: 0, sure: Default::default(), _seen: seen, asked: None, agreed: false, company, boxes: crate::study::Boxes::new(&dressed, cx),
+        let mut s = Entropy { focus, menu, theme, page: Page::Home, tables: vec![], front: 0, show: Show::Plot, slide: std::cell::Cell::new(quarter_kit::Glide::at(0.)), odd_open: false, chart, scroll: UniformListScrollHandle::new(), bar: BarState::new(cx), recent, notice: None, jobs: 0, sql, book: None, pipe: None, lists: None, units: None, clean: None, analyses: None, want: None, watches: 0, sure: Default::default(), _seen: seen, asked: None, agreed: false, company, boxes: crate::study::Boxes::new(&dressed, cx),
             // A test keeps nothing unless it says where.
             drafts: if cfg!(test) { Default::default() } else { quarter_kit::drafts::Keeper::new("Entropy") } };
         quarter_kit::drafts::follow(cx, |s| &mut s.drafts, Entropy::unsaved_work);
@@ -663,6 +670,9 @@ impl Entropy {
         }
         // SQL that never ran goes into the list of queries, which is kept, as SQL that ran does.
         let typed: Vec<String> = (0..self.tables.len()).filter_map(|i| self.unrun(i, cx)).collect();
+        if self.clean.as_ref().is_some_and(crate::clean::Clean::unsaved) {
+            self.save_steps(cx);
+        }
         if !typed.is_empty() {
             for q in typed {
                 self.sql.before.retain(|b| *b != q);
@@ -688,6 +698,7 @@ impl Entropy {
         let mut open: Vec<String> = (0..self.tables.len()).filter(|i| self.unrun(*i, cx).is_some()).map(|i| format!("the SQL in \"{}\"", self.tables[i].name)).collect();
         open.extend(self.book_unsaved().then(|| "the notebook".to_string()));
         open.extend(self.pipe.as_ref().filter(|p| p.dirty).map(|_| "the pipeline".to_string()));
+        open.extend(self.clean.as_ref().filter(|c| c.unsaved()).map(|_| "the cleaning steps".to_string()));
         open.extend(self.lists_decided().then(|| "the settings of the comparison".to_string()));
         // Work that runs: closing ends it, and what it would give is lost.
         open.extend(self.book_running().then(|| "the notebook cell that is still running".to_string()));
@@ -719,6 +730,12 @@ impl Entropy {
             }
             if let Some(l) = &self.lists {
                 l.dress(&t, cx);
+            }
+            if let Some(c) = &self.clean {
+                c.dress(&t, cx);
+            }
+            if let Some(a) = &self.analyses {
+                a.dress(&t, cx);
             }
             let dress = t.clone();
             self.company.update(cx, |i, _| i.theme = dress);
@@ -1634,6 +1651,8 @@ impl Entropy {
             "file.checks" => self.write_checks(cx),
             "file.close" if self.page == Page::Lists => self.close_lists(cx),
             "file.close" if self.page == Page::Units => self.close_units(cx),
+            "file.close" if matches!(self.page, Page::Clean | Page::Analyses) => self.page = if self.tables.is_empty() { Page::Home } else { Page::Table },
+            "file.save" if self.page == Page::Clean => self.save_steps(cx),
             "file.copy-result" if self.page == Page::Units => self.write_units(quarter_kit::report::As::Text, cx),
             "file.copy-result" if self.page == Page::Lists => self.write_lists(quarter_kit::report::As::Text, cx),
             "file.copy-result" if self.page == Page::Table => self.save_table(quarter_kit::report::As::Text, cx),

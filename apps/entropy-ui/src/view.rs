@@ -80,6 +80,8 @@ impl Entropy {
             tool("rail-units", "cpu", "Boards from Voltage", self.page == Page::Units, |s, cx| if s.units.is_some() { s.page = Page::Units; cx.notify() } else { s.ask_units(cx) }),
             tool("rail-book", "book-open", "Notebook", self.page == Page::Book, |s, cx| if s.book.is_some() { s.page = Page::Book; cx.notify() } else { s.new_book(cx) }),
             tool("rail-flow", "list-tree", "Pipeline", self.page == Page::Flow, |s, cx| if s.pipe.is_some() { s.page = Page::Flow; cx.notify() } else { s.new_flow(cx) }),
+            tool("rail-clean", "layers", "Clean a table step by step", self.page == Page::Clean, |s, cx| s.begin_clean(cx)),
+            tool("rail-analyses", "grid-3x3", "All analyses", self.page == Page::Analyses, |s, cx| s.begin_analyses(cx)),
             tool("rail-server", "link", "Connect to Postgres", false, |s, cx| s.ask_server(cx)),
         ];
         // The tables that are open: one place, so Start never hides work.
@@ -113,6 +115,8 @@ impl Entropy {
                 button(t, "start-example", "Try fitting a curve", Some("flask-conical"), Kind::Quiet, cx.listener(|s, _, _, cx| s.open_sample(crate::state::worked(), cx))).debug_selector(|| "start-example".into()).into_any_element(),
                 button(t, "start-compare", "Compare two lists…", Some("columns-2"), Kind::Quiet, cx.listener(|s, _, _, cx| s.begin_lists(cx))).debug_selector(|| "start-compare".into()).into_any_element(),
                 button(t, "start-compare-example", "Try comparing example lists…", Some("flask-conical"), Kind::Quiet, cx.listener(|s, _, _, cx| s.ask_boms(cx))).debug_selector(|| "start-compare-example".into()).into_any_element(),
+                button(t, "start-clean-example", "Try cleaning a table", Some("flask-conical"), Kind::Quiet, cx.listener(|s, _, _, cx| s.clean_example(cx))).debug_selector(|| "start-clean-example".into()).into_any_element(),
+                button(t, "start-analyses", "Choose an analysis…", Some("grid-3x3"), Kind::Quiet, cx.listener(|s, _, _, cx| s.begin_analyses(cx))).debug_selector(|| "start-analyses".into()).into_any_element(),
                 button(t, "sql", "New SQL query", Some("database"), Kind::Quiet, cx.listener(|s, _, _, cx| s.new_question("", cx))).into_any_element(),
             ], recent)
             .into_any_element()
@@ -123,7 +127,7 @@ impl Entropy {
 
     /// Whether the start page shows the tabs: when a table, a notebook, a pipeline, a comparison or boards are open.
     pub fn start_shows_tabs(&self) -> bool {
-        !self.tables.is_empty() || self.book.is_some() || self.pipe.is_some() || self.lists.is_some() || self.units.is_some()
+        !self.tables.is_empty() || self.book.is_some() || self.pipe.is_some() || self.lists.is_some() || self.units.is_some() || self.clean.is_some()
     }
 
     /// The values of a column as small bars, from the least to the most.
@@ -182,6 +186,10 @@ impl Entropy {
                 s.close_units(cx);
             }))).on_click(cx.listener(|s, _, _, cx| {
                 s.page = Page::Units;
+                cx.notify();
+            }))))
+            .children(self.clean.as_ref().map(|k| shape("tab-clean".into(), k.title(), "layers", self.page == Page::Clean).on_click(cx.listener(|s, _, _, cx| {
+                s.page = Page::Clean;
                 cx.notify();
             }))))
             .child(icon_button(t, "tab-new", "plus", format!("New SQL query   {}", key_text(&self.key_of("file.new-question", cx))), false, cx.listener(|s, _, _, cx| s.new_question("", cx))))
@@ -771,6 +779,9 @@ impl Entropy {
             body.push(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).line_height(relative(1.4)).child("Define limits once. Entropy then checks every file of this kind when it opens.").into_any_element());
             body.extend(limits);
         }
+        if d.path.is_some() {
+            body.push(button(t, "clean-this", "Clean this table…", Some("layers"), Kind::Quiet, cx.listener(|s, _, _, cx| s.clean_front(cx))).into_any_element());
+        }
         if d.path.is_some() && d.checks.is_none() {
             body.push(button(t, "write-checks", "Create checks from this table", Some("shield-check"), Kind::Quiet, cx.listener(|s, _, _, cx| s.write_checks(cx))).into_any_element());
         }
@@ -797,6 +808,8 @@ impl Render for Entropy {
             }))))
         });
         let body = match (self.page, &self.lists, &self.units) {
+            (Page::Clean, ..) => self.clean_page(cx),
+            (Page::Analyses, ..) => self.analyses_page(cx),
             (Page::Home, ..) => self.first_page(window, cx),
             (Page::Lists, Some(l), _) => self.lists_page(l, cx),
             (Page::Units, _, Some(u)) => self.units_page(u, cx),
@@ -829,9 +842,11 @@ mod layout_tests {
     /// split by lines and not cards, every text a size of the one scale.
     #[test]
     fn the_window_is_one_layout_from_the_kit() {
-        let sources: [(&str, &str); 9] = [
+        let sources: [(&str, &str); 11] = [
+        ("analyse.rs", include_str!("analyse.rs")),
         ("book.rs", include_str!("book.rs")),
         ("charts.rs", include_str!("charts.rs")),
+        ("clean.rs", include_str!("clean.rs")),
         ("flow.rs", include_str!("flow.rs")),
         ("lists.rs", include_str!("lists.rs")),
         ("main.rs", include_str!("main.rs")),

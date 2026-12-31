@@ -1,5 +1,5 @@
 //! The command line of the table tools of [`crate::tidy`] and [`crate::reshape`]: outliers, missing, dupes, types, roll, smooth,
-//! pareto, drift, pivot, unpivot, stack, columns, text, time, align, transform and convert. A table that comes out is always a new file (`--to NEW.csv`), never the one that was read, and a file that
+//! pareto, drift, steps, pivot, unpivot, stack, columns, text, time, align, transform and convert. A table that comes out is always a new file (`--to NEW.csv`), never the one that was read, and a file that
 //! already exists is never written over. Exit codes: 0 done, 1 something was found and nothing was changed (outliers, missing
 //! values, repeated rows, a drift), 2 refused, 5 not everything could be judged or done, with the reason.
 
@@ -107,6 +107,7 @@ pub fn run(cmd: &str, args: &[String]) -> i32 {
         "align" => align(args),
         "transform" => transform(args),
         "convert" => convert(args),
+        "steps" => steps(args),
         _ => fail("unknown command"),
     }
 }
@@ -439,4 +440,55 @@ fn convert(args: &[String]) -> i32 {
     free(Some(to.as_str()), file);
     let raw = open(file);
     done(reshape::convert(&raw, col, unit, a.get("--from"), &base(file)), Some(to.as_str()))
+}
+
+fn steps(args: &[String]) -> i32 {
+    const U: &str = "entropy steps FILE.steps DATA.csv [--to NEW.csv]";
+    let a = parse(args, &["--to"], &[], U);
+    let [list, file] = a.plain.as_slice() else { fail(U) };
+    let to = a.get("--to");
+    let folder = Path::new(file).is_dir();
+    if !folder {
+        free(to, file);
+    }
+    let text = quarter_report::read_file(list, crate::LARGEST_FILE).unwrap_or_else(|e| fail(&format!("{list}: {e}")));
+    let lines = crate::steps::lines_of(&String::from_utf8_lossy(&text));
+    if lines.is_empty() {
+        fail(&format!("{list} holds no step"));
+    }
+    // The other table of a join is looked for beside the steps, then beside the data.
+    let load = |name: &str| -> Result<Raw, String> {
+        let dirs = [Path::new(list).parent(), if folder { Some(Path::new(file)) } else { Path::new(file).parent() }];
+        let at = dirs.iter().flatten().map(|d| d.join(name)).find(|p| p.is_file()).ok_or("the file is not beside the steps or the data")?;
+        Raw::read(&quarter_report::read_file(at, crate::LARGEST_FILE).map_err(|e| e.to_string())?)
+    };
+    if folder {
+        let Some(to) = to else { fail("a folder of tables needs --to NEWFOLDER for the new ones") };
+        let (said, all) = crate::steps::on_folder(&lines, Path::new(file), Path::new(to), &load).unwrap_or_else(|e| fail(&e));
+        said.iter().for_each(|l| println!("{l}"));
+        return if all { 0 } else { 5 };
+    }
+    let raw = open(file);
+    let run = crate::steps::run(&raw, &lines, &load);
+    for (i, d) in run.done.iter().enumerate() {
+        println!("{}. {}   ({} rows before, {} after)", i + 1, d.line, d.before, d.after);
+        d.said.iter().for_each(|s| println!("   {s}"));
+    }
+    if let Some(why) = &run.stopped {
+        println!("{why}");
+        if to.is_some() {
+            println!("Nothing was written.");
+        }
+        return 5;
+    }
+    let mut code = 0;
+    if let Some(t) = raw.torn() {
+        println!("Not checked: {t}.");
+        code = 5;
+    }
+    if let Some(to) = to {
+        crate::lists_out::write_new(Path::new(to), run.table(&base(file), raw.rows.len()).as_bytes()).unwrap_or_else(|e| fail(&format!("{to}: {e}")));
+        println!("Wrote {to}: {} rows. The file that was read is not changed.", run.raw.rows.len());
+    }
+    code
 }

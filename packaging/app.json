@@ -1,0 +1,29 @@
+{
+  "name": "Entropy",
+  "about": "for data: tables, curves, SQL over files and notebooks",
+  "bundle_id": "quarter.entropy",
+  "window_id": "quarter.entropy",
+  "packages": [
+    "entropy-ui",
+    "quarter-launch"
+  ],
+  "versions": [
+    "apps/entropy-ui",
+    "apps/entropy"
+  ],
+  "window": "entropy-app",
+  "beside": {
+    "cli/entropy": "quarter-launch"
+  },
+  "try": [
+    "cli/entropy",
+    "apps/entropy"
+  ],
+  "ico": "apps/entropy-ui/assets/entropy.ico",
+  "nsis": {
+    "TOOL": "entropy",
+    "OPENS": "parquet",
+    "OPENS2": "ipynb",
+    "OPENS3": "csv"
+  }
+}

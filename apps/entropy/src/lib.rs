@@ -16,6 +16,7 @@ pub mod cli;
 pub mod explain;
 #[cfg(feature = "sql")]
 mod blanks;
+pub mod analyses;
 pub mod bars;
 pub mod boxplot;
 pub mod by_part;
@@ -70,6 +71,7 @@ pub mod sample_size;
 pub mod sheet;
 pub mod spectrum;
 pub mod stats;
+pub mod steps;
 pub mod study_kept;
 pub mod subgroups;
 pub mod sweep;

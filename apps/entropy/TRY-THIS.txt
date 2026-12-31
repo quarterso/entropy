@@ -1,3 +1,16 @@
+Entropy: clean a table step by step (about five minutes)
+
+1. Open Entropy and press "Try cleaning a table" on the start page. You see made-up data of 10 boards and five steps.
+2. Under each step stands how many rows it had before and after. The first removes the 2 failed boards.
+3. Press the x beside the last step. The grouping is undone and the step goes back into the box. Press Enter to add it again.
+4. Type: keep rows where rows > 3   and press Enter. Then press "Save steps...".
+5. To run your own steps: open a CSV file, press "Clean this table..." at the right, and type a step.
+   With the saved file: Entropy.exe --cli steps clean.steps next.csv --to cleaned.csv
+
+What to tell us: could you write a step without help? Was any count or word unclear?
+
+----------------------------------------------------------------------
+
 Entropy: is my process good enough? (about ten minutes)
 
 1. Open Entropy.exe. Press Open file and pick shaft.csv from the folder "examples\capability".

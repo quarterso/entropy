@@ -58,6 +58,9 @@ mod papers;
 mod origin;
 mod catalog;
 mod xcorr;
+mod peaks;
+mod equation;
+mod survival;
 
 use crate::cli::fail;
 use crate::sheet::{Sheet, short};
@@ -80,6 +83,9 @@ pub(crate) fn run(cmd: &str, args: &[String]) -> i32 {
     let args = args.as_slice();
     match cmd {
         "acf" => acf::run(args),
+        "peaks" => peaks::run(args),
+        "equation" => equation::run(args),
+        "survival" => survival::run(args),
         "equivalence" => equivalence::run(args),
         "levels" => levels::run(args),
         "probplot" => probplot::run(args),

@@ -4,8 +4,10 @@
 //! them. The engines live in `apps/entropy` and `crates/query`.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod analyse;
 mod book;
 mod charts;
+mod clean;
 #[cfg(test)]
 mod first_open;
 mod flow;
@@ -84,7 +86,7 @@ mod save_tests {
     /// what it writes goes through the kit for its ending: one helper for all apps, in crates/kit/src/save.rs.
     #[test]
     fn every_save_dialog_starts_where_the_kit_says_and_adds_its_ending() {
-        for (name, src) in [("models.rs", include_str!("models.rs")), ("book.rs", include_str!("book.rs")), ("flow.rs", include_str!("flow.rs")), ("sql.rs", include_str!("sql.rs")), ("study.rs", include_str!("study.rs"))] {
+        for (name, src) in [("models.rs", include_str!("models.rs")), ("book.rs", include_str!("book.rs")), ("flow.rs", include_str!("flow.rs")), ("sql.rs", include_str!("sql.rs")), ("study.rs", include_str!("study.rs")), ("clean.rs", include_str!("clean.rs"))] {
             let src = src.split("#[cfg(test)]").next().unwrap();
             assert_eq!(src.matches("prompt_for_new_path(").count(), src.matches("quarter_kit::save::dir(").count(), "{name}: a dialog starts somewhere else");
             assert!(src.contains("quarter_kit::save::with_extension(") || src.contains("quarter_kit::save::with_one_of(") || src.contains("with_type(") || src.contains("with_end("), "{name}: no ending is added");
