@@ -137,6 +137,8 @@ pub(crate) fn run(cmd: &str, args: &[String]) -> i32 {
         "tune" => models::tune(args),
         "picture" => figure::picture(args),
         "figure" => figure::figure(args),
+        "histchart" => figure::histchart(args),
+        "boxchart" => figure::boxchart(args),
         "dashboard" => dash::dashboard(args),
         "serve" => dash::serve(args),
         "write" => livetext::run(args),

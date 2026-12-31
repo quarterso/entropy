@@ -212,6 +212,35 @@ impl Entropy {
         .detach();
     }
 
+    /// Keeps a file that an analysis made, such as a chart, where the person says. It was made in a temporary folder.
+    fn keep_made(&mut self, made: PathBuf, cx: &mut Context<Self>) {
+        let Some(a) = &self.analyses else { return };
+        let data = a.file.clone().filter(|_| !a.example);
+        let dir = quarter_kit::save::dir(data.as_deref());
+        let name = name_of(&made);
+        let ending = made.extension().unwrap_or_default().to_string_lossy().into_owned();
+        let rx = cx.prompt_for_new_path(&dir, Some(&name));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(p))) = rx.await else { return };
+            let p = quarter_kit::save::with_extension(p, &ending);
+            this.update(cx, |s, cx| {
+                // Never over the data that was read.
+                if data.as_deref() == Some(p.as_path()) {
+                    return s.say("Not saved: that is the data file. Choose a different name.", false, cx);
+                }
+                match std::fs::copy(&made, &p) {
+                    Ok(_) => {
+                        quarter_kit::save::used(&p);
+                        s.say(format!("Saved {}.", p.display()), true, cx);
+                    }
+                    Err(e) => s.say(format!("Not saved: {e}."), false, cx),
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn analyses_page(&self, cx: &Context<Self>) -> Div {
         let t = &self.theme;
         let Some(a) = &self.analyses else { return div().flex_1() };
@@ -286,13 +315,19 @@ impl Entropy {
             body.push(div().pt_2().font_weight(FontWeight::MEDIUM).child(said.clone()).into_any_element());
         }
         if !a.made.is_empty() {
-            let open: Vec<_> = a.made.iter().enumerate().map(|(i, f)| {
-                let (path, table) = (f.clone(), f.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")));
-                button(t, ("made", i), if table { "Open new table" } else { "Open chart" }, Some(if table { "database" } else { "chart-line" }), Look::Quiet, cx.listener(move |s, _, _, cx| {
-                    if table { s.open(path.clone(), cx) } else { cx.open_with_system(&path) }
-                }))
+            let open: Vec<_> = a.made.iter().enumerate().flat_map(|(i, f)| {
+                let (path, ending) = (f.clone(), f.extension().unwrap_or_default().to_string_lossy().to_lowercase());
+                let table = ending == "csv";
+                let what = if table { "new table".to_string() } else { ending.to_uppercase() };
+                let kept = f.clone();
+                [
+                    button(t, ("made", i), SharedString::from(format!("Open {what}")), Some(if table { "database" } else { "chart-line" }), Look::Quiet, cx.listener(move |s, _, _, cx| {
+                        if table { s.open(path.clone(), cx) } else { cx.open_with_system(&path) }
+                    })).into_any_element(),
+                    button(t, ("keep", i), SharedString::from(format!("Save {what} as…")), Some("save"), Look::Quiet, cx.listener(move |s, _, _, cx| s.keep_made(kept.clone(), cx))).into_any_element(),
+                ]
             }).collect();
-            body.push(div().flex().flex_none().gap_2().children(open).into_any_element());
+            body.push(div().flex().flex_none().flex_wrap().gap_2().children(open).into_any_element());
         }
         if !a.answer.is_empty() {
             let all = a.answer.clone();

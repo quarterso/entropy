@@ -1,0 +1,7 @@
+Charts from run.csv: 40 made-up parts from two lines.
+
+entropy histchart run.csv diameter --lsl 9.95 --usl 10.05 --title "Shaft diameter" --to hist.svg --png hist.png
+entropy boxchart run.csv diameter --by line --title "Diameter by line" --to box.svg --png box.png
+entropy figure run.csv time force --right temp --line --title "Force and temperature" --to run.svg --png run.png
+
+A file that is there is not written over. In the window: All analyses, Charts.

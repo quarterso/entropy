@@ -76,6 +76,8 @@ const FORCE: Field = column("Column", "force (N)");
 const SVG: Field = need("--svg", "Chart", Kind::Out("svg"), "");
 const SVG_TOO: Field = may("--svg", "Chart", Kind::Out("svg"), "yes");
 const NEW: Field = need("--to", "New table", Kind::Out("csv"), "");
+const TITLE: Field = may("--title", "Title", Kind::Value, "");
+const PNG: Field = need("--png", "PNG", Kind::Out("png"), "");
 
 pub const JOBS: &[Job] = &[
     job("capability", "Capability (Cp, Cpk, Pp, Ppk)", "Quality", "Is the process good enough for its limits?", Data::Parts, &[DIAMETER, may("--least", "Lower limit", Kind::Value, "9.9"), may("--most", "Upper limit", Kind::Value, "10.1"), may("--required", "Required index", Kind::Value, "")]),
@@ -121,7 +123,9 @@ pub const JOBS: &[Job] = &[
     job("correlate", "Correlation matrix", "Many columns", "Pearson's r of each pair.", Data::Parts, &[need("", "Columns", Kind::Each, "diameter,length,before")]),
     job("matrix", "Scatter matrix and heat map", "Charts", "Every pair in one picture.", Data::Parts, &[need("--on", "Columns", Kind::Columns, "diameter,length,before"), SVG]),
     job("plot", "Scatter or line chart", "Charts", "One column over another.", Data::Signal, &[column("x column", "time (s)"), column("y column", "force (N)"), may("--line", "Joined by a line", Kind::Switch, "yes"), SVG]),
-    job("figure", "Figure for a paper", "Charts", "SVG, PDF or PNG in real size.", Data::Signal, &[column("x column", "time (s)"), column("y column", "force (N)"), may("--line", "Joined by a line", Kind::Switch, "yes"), need("--to", "Figure", Kind::Out("svg"), "")]),
+    job("figure", "Figure for a paper", "Charts", "Points or lines, a title, a second y axis. SVG and PNG.", Data::Signal, &[column("x column", "time (s)"), column("y column", "force (N)"), may("--line", "Joined by a line", Kind::Switch, "yes"), may("--right", "Second y axis, on the right", Kind::Column, "temp (degC)"), TITLE, need("--to", "SVG", Kind::Out("svg"), ""), PNG]),
+    job("histchart", "Histogram chart", "Charts", "How the values are spread, with limits. SVG and PNG.", Data::Parts, &[DIAMETER, may("--bins", "Number of bins", Kind::Value, ""), may("--lsl", "Lower limit", Kind::Value, "9.9"), may("--usl", "Upper limit", Kind::Value, "10.1"), TITLE, need("--to", "SVG", Kind::Out("svg"), ""), PNG]),
+    job("boxchart", "Box plot chart", "Charts", "One box for each group. SVG and PNG.", Data::Parts, &[DIAMETER, may("--by", "Group column", Kind::Column, "operator"), may("--lsl", "Lower limit", Kind::Value, ""), may("--usl", "Upper limit", Kind::Value, ""), TITLE, need("--to", "SVG", Kind::Out("svg"), ""), PNG]),
     job("multiples", "Small charts by group", "Charts", "The same axes for every group.", Data::Parts, &[column("x column", "length"), column("y column", "diameter"), need("--by", "Group column", Kind::Column, "operator"), SVG]),
     job("probplot", "Normal probability plot", "Charts", "Points on a line are normal.", Data::Parts, &[DIAMETER, SVG]),
     job("acf", "Lag plot and autocorrelation", "Signals", "Does a value follow the one before?", Data::Signal, &[FORCE, SVG]),

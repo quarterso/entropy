@@ -498,8 +498,10 @@ impl Entropy {
             body.push(div().flex_none().h(px(56.)).min_h(px(56.)).child(Self::bars(s.bars.clone(), c(t.ink).opacity(0.25)).into_any_element()).into_any_element());
             let tile = |a: &str, b: String, u: &str| div().flex().flex_col().flex_1().min_w_0().p(px(10.)).rounded(px(12.)).bg(c(t.surface_sunken)).child(div().truncate().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(a.to_string())).child(div().flex().items_baseline().gap_1().child(div().truncate().text_size(px(quarter_kit::scale::TITLE)).font_weight(FontWeight::SEMIBOLD).child(b)).child(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(u.to_string())));
             put!(div().flex().flex_col().gap_2()
-                .child(div().flex().gap_2().child(tile("Mean", neat(s.mean), &k.unit)).child(tile("Std dev", neat(s.spread), &k.unit)).child(tile("Median", neat(s.middle), &k.unit)))
-                .child(div().flex().gap_2().child(tile("Min", neat(s.least), &k.unit)).child(tile("Max", neat(s.most), &k.unit)).child(tile("Values", s.count.to_string(), "")))
+                // Two to a row: three cut a value such as 9.9961 mm down to "9.99…".
+                .child(div().flex().gap_2().child(tile("Mean", neat(s.mean), &k.unit)).child(tile("Median", neat(s.middle), &k.unit)))
+                .child(div().flex().gap_2().child(tile("Std dev", neat(s.spread), &k.unit)).child(tile("Values", s.count.to_string(), "")))
+                .child(div().flex().gap_2().child(tile("Min", neat(s.least), &k.unit)).child(tile("Max", neat(s.most), &k.unit)))
                 .into_any_element());
             if d.over != Some(d.picked) {
                 let p = d.picked;

@@ -1,5 +1,7 @@
 //! Pictures for a document and figures for a paper (jobs 47 and 48): axes with ticks and names, error bars, a size in millimetres, and
 //! SVG or PDF as lines and letters, or PNG with its dots per inch. Every figure is a list of plain shapes, which each format writes.
+//! `figure` draws points and lines, also against a second y axis on the right; `histchart` and `boxchart` draw the bins and the boxes
+//! that `entropy hist` and `entropy box` work out, so the chart and the numbers agree.
 
 use std::path::Path;
 
@@ -207,6 +209,274 @@ fn roomy(v: impl Iterator<Item = f64>) -> (f64, f64) {
     (a - room, b + room)
 }
 
+/// The names of the ticks say as many digits as their step needs.
+fn named(t: &[f64]) -> Vec<String> {
+    let step = if t.len() > 1 { t[1] - t[0] } else { 1. };
+    let far = t.iter().fold(0f64, |m, v| m.max(v.abs()));
+    if far >= 1e6 || step < 1e-5 {
+        t.iter().map(|v| short(*v)).collect()
+    } else {
+        let d = (-step.log10().floor()).clamp(0., 8.) as usize;
+        t.iter().map(|v| format!("{:.d$}", if *v == 0. { 0. } else { *v })).collect()
+    }
+}
+
+const TICK: f64 = 7.;
+const BLACK: (u8, u8, u8) = INKS[0];
+const LIMIT: (u8, u8, u8) = INKS[2];
+
+fn words(x: f64, y: f64, at: f64, size: f64, up: bool, words: &str) -> Shape {
+    Shape::Text { x, y, at, size, up, words: words.to_string() }
+}
+
+fn stroke(points: Vec<(f64, f64)>) -> Shape {
+    Shape::Line { points, wide: 0.6, ink: BLACK, dash: false }
+}
+
+/// The options that every chart has.
+const SHARED: [&str; 7] = ["--to", "--png", "--title", "--xlabel", "--ylabel", "--width", "--height"];
+
+/// Where a chart is written, and how large it is.
+struct Out<'a> {
+    to: &'a str,
+    png: Option<&'a str>,
+    kind: String,
+    w: f64,
+    h: f64,
+    dpi: f64,
+}
+
+/// The files and the size that a person asked for. A file that is there is never written over, and that is seen before
+/// anything is written, so there is no half of a pair.
+fn out<'a>(set: &std::collections::HashMap<&'a str, &'a str>, file: &str, usage: &str) -> Out<'a> {
+    let Some(to) = set.get("--to").copied() else { fail(usage) };
+    let kind = ending(to);
+    if !matches!(kind.as_str(), "svg" | "pdf" | "png") {
+        fail("the figure ends in .svg, .pdf or .png");
+    }
+    crate::tidy_cli::free(Some(to), file);
+    let png = set.get("--png").copied();
+    if let Some(p) = png {
+        if ending(p) != "png" || p == to {
+            fail("--png is a second file of its own that ends in .png");
+        }
+        crate::tidy_cli::free(Some(p), file);
+    }
+    let (w, h, dpi) = (between(set, "--width", 30., 400.).unwrap_or(85.) * MM, between(set, "--height", 25., 400.).unwrap_or(60.) * MM, between(set, "--dpi", 36., 2400.).unwrap_or(300.));
+    Out { to, png, kind, w, h, dpi }
+}
+
+/// Writes the page, and says what was written. `what` says what is in it, such as "5 points".
+fn save(o: &Out, page: &Page, what: &str) {
+    let dots = |d: f64| format!(", {d} dots per inch");
+    let as_png = || png(&svg(page), None, o.dpi).unwrap_or_else(|e| fail(&e));
+    let bytes = match o.kind.as_str() {
+        "svg" => svg(page).into_bytes(),
+        "pdf" => pdf(page).unwrap_or_else(|e| fail(&e)),
+        _ => as_png(),
+    };
+    let second = o.png.map(|p| (p, as_png()));
+    write(o.to, &bytes);
+    println!("Wrote {}: {:.1} x {:.1} mm, {what}{}.", o.to, o.w / MM, o.h / MM, if o.kind == "png" { dots(o.dpi) } else { ", lines and letters that stay sharp at every size".into() });
+    if let Some((p, b)) = second {
+        write(p, &b);
+        println!("Wrote {p}: {:.1} x {:.1} mm{}.", o.w / MM, o.h / MM, dots(o.dpi));
+    }
+}
+
+/// The title over the chart, and the room that it takes.
+fn title(shapes: &mut Vec<Shape>, set: &std::collections::HashMap<&str, &str>, middle: f64) -> f64 {
+    match set.get("--title").filter(|t| !t.trim().is_empty()) {
+        Some(t) => {
+            shapes.push(words(middle, 11., 0.5, 9., false, t));
+            13.
+        }
+        None => 0.,
+    }
+}
+
+/// The plot area of a chart with a y axis at the left: the axes, the ticks of y and both names. Gives left, top, right,
+/// bottom and the shapes. `below` is the room under the plot.
+struct Area {
+    l: f64,
+    t: f64,
+    r: f64,
+    b: f64,
+    y0: f64,
+    y1: f64,
+    shapes: Vec<Shape>,
+}
+
+impl Area {
+    #[allow(clippy::too_many_arguments)]
+    fn new(o: &Out, set: &std::collections::HashMap<&str, &str>, y: (f64, f64), ty: &[f64], below: f64, xname: &str, yname: &str) -> Area {
+        let ny = named(ty);
+        let l = ny.iter().map(|n| wide(n, TICK)).fold(0., f64::max) + 20.;
+        let (r, b) = (o.w - 8., o.h - below);
+        let mut shapes = vec![];
+        let t = 6. + title(&mut shapes, set, (l + r) / 2.);
+        if r - l < 30. || b - t < 25. {
+            fail("the figure is too small for its axes. Give a larger --width or --height");
+        }
+        let a = Area { l, t, r, b, y0: y.0, y1: y.1, shapes: vec![] };
+        shapes.push(stroke(vec![(l, t), (l, b), (r, b)]));
+        for (v, n) in ty.iter().zip(&ny) {
+            shapes.push(stroke(vec![(l - 3., a.py(*v)), (l, a.py(*v))]));
+            shapes.push(words(l - 5., a.py(*v) + 2.4, 1., TICK, false, n));
+        }
+        shapes.push(words((l + r) / 2., o.h - 5., 0.5, 8., false, set.get("--xlabel").copied().unwrap_or(xname)));
+        shapes.push(words(9., (t + b) / 2., 0.5, 8., true, set.get("--ylabel").copied().unwrap_or(yname)));
+        Area { shapes, ..a }
+    }
+
+    fn py(&self, v: f64) -> f64 {
+        self.b - (v - self.y0) / (self.y1 - self.y0) * (self.b - self.t)
+    }
+}
+
+/// The lower and the upper limit that were given.
+fn limits(set: &std::collections::HashMap<&str, &str>) -> (Option<f64>, Option<f64>) {
+    let (low, high) = (crate::quality_cli::num(set, "--lsl"), crate::quality_cli::num(set, "--usl"));
+    if let (Some(l), Some(u)) = (low, high)
+        && l >= u
+    {
+        fail("the lower limit is not below the upper limit");
+    }
+    (low, high)
+}
+
+/// A histogram as a chart: the bins of `entropy hist`, the counts from 0, and the limits as dashed lines.
+pub(super) fn histchart(args: &[String]) -> i32 {
+    const U: &str = "usage: entropy histchart FILE COLUMN --to NEW.svg|NEW.pdf|NEW.png [--png NEW.png] [--bins N] [--lsl X] [--usl Y] [--title WORDS] [--xlabel WORDS] [--ylabel WORDS] [--width 85] [--height 60] [--dpi 300]";
+    let known = [&SHARED[..], &["--dpi", "--bins", "--lsl", "--usl"]].concat();
+    let (set, plain) = flags(args, &known);
+    let [file, column] = plain.as_slice() else { fail(U) };
+    let o = out(&set, file, U);
+    let bins = set.get("--bins").map(|b| b.parse::<usize>().unwrap_or_else(|_| fail("--bins needs a whole number")));
+    let (low, high) = limits(&set);
+    let Some((s, ix)) = open_as(file, &[column], false) else { return 5 };
+    if let Some(c) = &s.changed {
+        println!("note: this table was changed by Entropy ({c}).");
+    }
+    let c = &s.columns[ix[0]];
+    let values = nums(&s, ix[0]);
+    if let Some(why) = s.mixed_units(c) {
+        println!("note: {why}");
+    }
+    let h = crate::histogram::histogram(values, c.odd, bins, None, None).unwrap_or_else(|e| fail(&e));
+    let k = h.counts.len();
+    // All values the same: one bar of a width that can be seen.
+    let flat = h.max == h.min;
+    let half = if flat { h.min.abs().max(1.) * 0.02 } else { 0. };
+    let ends = [h.edges[0] - half, h.edges[k] + half];
+    let (x0, x1) = roomy(ends.into_iter().chain(low).chain(high));
+    let top = *h.counts.iter().max().unwrap_or(&1) as f64 * 1.05;
+    // At least up to 5, so that no tick is half a row.
+    let ty = ticks(0., top.max(5.), 5.);
+    let mut a = Area::new(&o, &set, (0., top.max(5.)), &ty, 26., &label(c), "count");
+    let (l, t, r, b) = (a.l, a.t, a.r, a.b);
+    let px = |v: f64| l + (v - x0) / (x1 - x0) * (r - l);
+    let tx = ticks(x0, x1, 5.);
+    for (v, n) in tx.iter().zip(named(&tx)) {
+        a.shapes.push(stroke(vec![(px(*v), b), (px(*v), b + 3.)]));
+        a.shapes.push(words(px(*v), b + 11., 0.5, TICK, false, &n));
+    }
+    for (i, n) in h.counts.iter().enumerate() {
+        let (from, to) = if flat { (ends[0], ends[1]) } else { (h.edges[i], h.edges[i + 1]) };
+        if *n > 0 {
+            let y = a.py(*n as f64);
+            a.shapes.push(Shape::Box { x: px(from), y, w: px(to) - px(from), h: b - y, ink: BLACK });
+        }
+    }
+    for (v, what) in [(low, "lower limit"), (high, "upper limit")] {
+        if let Some(v) = v {
+            a.shapes.push(Shape::Line { points: vec![(px(v), t), (px(v), b)], wide: 0.8, ink: LIMIT, dash: true });
+            println!("Dashed: the {what} {}.", short(v));
+        }
+    }
+    let page = Page { w: o.w, h: o.h, shapes: a.shapes };
+    save(&o, &page, &format!("{} in {}", plural(h.n, "value", "values"), plural(k, "bin", "bins")));
+    println!("{}.", h.rule.trim_end_matches('.'));
+    let each: Vec<String> = h.counts.iter().enumerate().map(|(i, n)| format!("{} to {}: {n}", short(h.edges[i]), short(h.edges[i + 1]))).collect();
+    println!("Counts: {}.", each.join(", "));
+    if h.not_numbers() > 0 {
+        println!("Not checked: {} no number (a blank, or a word), and {} not in the chart.", plural(h.not_numbers(), "cell has", "cells have"), if h.not_numbers() == 1 { "is" } else { "are" });
+        return 5;
+    }
+    0
+}
+
+/// Box plots as a chart: the boxes of `entropy box`, one for each group.
+pub(super) fn boxchart(args: &[String]) -> i32 {
+    const U: &str = "usage: entropy boxchart FILE COLUMN --to NEW.svg|NEW.pdf|NEW.png [--png NEW.png] [--by GROUPCOLUMN] [--lsl X] [--usl Y] [--title WORDS] [--xlabel WORDS] [--ylabel WORDS] [--width 85] [--height 60] [--dpi 300]";
+    let known = [&SHARED[..], &["--dpi", "--by", "--lsl", "--usl"]].concat();
+    let (set, plain) = flags(args, &known);
+    let [file, column] = plain.as_slice() else { fail(U) };
+    let o = out(&set, file, U);
+    let (low, high) = limits(&set);
+    let by = set.get("--by").copied();
+    let wanted: Vec<&str> = std::iter::once(column.as_str()).chain(by).collect();
+    let Some((s, ix)) = open_as(file, &wanted, false) else { return 5 };
+    if let Some(c) = &s.changed {
+        println!("note: this table was changed by Entropy ({c}).");
+    }
+    if let Some(why) = s.mixed_units(&s.columns[ix[0]]) {
+        println!("note: {why}");
+    }
+    let p = crate::boxplot::boxplot(&s, ix[0], ix.get(1).copied()).unwrap_or_else(|e| fail(&e));
+    let n = p.boxes.len();
+    let (least, most) = p.span();
+    let (y0, y1) = roomy([least, most].into_iter().chain(low).chain(high));
+    let slot = (o.w - 50.) / n as f64;
+    // Names that do not fit side by side are turned to read from below.
+    let longest = p.boxes.iter().map(|b| wide(&b.name, TICK)).fold(0., f64::max);
+    let turned = longest > slot - 2.;
+    let below = if turned { longest + 26. } else { 26. };
+    let yname = label(&s.columns[ix[0]]);
+    let mut a = Area::new(&o, &set, (y0, y1), &ticks(y0, y1, 5.), below, p.by.as_deref().unwrap_or(""), &yname);
+    let (l, t, r, b) = (a.l, a.t, a.r, a.b);
+    let slot = (r - l) / n as f64;
+    let width = (slot * 0.6).min(40.);
+    for (i, q) in p.boxes.iter().enumerate() {
+        let x = l + slot * (i as f64 + 0.5);
+        for (from, to) in [(q.low, q.q1), (q.q3, q.high)] {
+            a.shapes.push(stroke(vec![(x, a.py(from)), (x, a.py(to))]));
+        }
+        for end in [q.low, q.high] {
+            a.shapes.push(stroke(vec![(x - width / 4., a.py(end)), (x + width / 4., a.py(end))]));
+        }
+        a.shapes.push(Shape::Box { x: x - width / 2., y: a.py(q.q3), w: width, h: a.py(q.q1) - a.py(q.q3), ink: BLACK });
+        a.shapes.push(Shape::Line { points: vec![(x - width / 2., a.py(q.median)), (x + width / 2., a.py(q.median))], wide: 1.4, ink: BLACK, dash: false });
+        for v in &q.outliers {
+            let y = a.py(*v);
+            a.shapes.push(Shape::Dot { x, y, r: 1.8, ink: BLACK, full: false });
+        }
+        a.shapes.push(if turned { words(x + 2.4, b + 5., 1., TICK, true, &q.name) } else { words(x, b + 11., 0.5, TICK, false, &q.name) });
+    }
+    for (v, what) in [(low, "lower limit"), (high, "upper limit")] {
+        if let Some(v) = v {
+            let y = a.b - (v - y0) / (y1 - y0) * (b - t);
+            a.shapes.push(Shape::Line { points: vec![(l, y), (r, y)], wide: 0.8, ink: LIMIT, dash: true });
+            println!("Dashed: the {what} {}.", short(v));
+        }
+    }
+    let page = Page { w: o.w, h: o.h, shapes: a.shapes };
+    let drawn: usize = p.boxes.iter().map(|q| q.n).sum();
+    save(&o, &page, &format!("{} in {}", plural(drawn, "value", "values"), plural(n, "box", "boxes")));
+    for q in &p.boxes {
+        println!("{}: median {}, quartiles {} and {}, whiskers {} to {}, {}.", q.name, short(q.median), short(q.q1), short(q.q3), short(q.low), short(q.high), plural(q.outliers.len(), "outlier", "outliers"));
+    }
+    println!("The box spans the quartiles, the thick line is the median, the whiskers end at the last value within 1.5 box heights, and a ring is a value beyond that.");
+    for note in &p.notes {
+        println!("note: {note}");
+    }
+    let missing = p.left_out();
+    if missing > 0 {
+        println!("Not checked: {} no number or no group (a blank, or a word), and {} not in the chart.", plural(missing, "row has", "rows have"), if missing == 1 { "is" } else { "are" });
+    }
+    if missing > 0 || p.not_whole { 5 } else { 0 }
+}
+
 struct Series {
     name: String,
     /// x, y and how far the error bar goes to each side.
@@ -214,33 +484,37 @@ struct Series {
 }
 
 pub(super) fn figure(args: &[String]) -> i32 {
-    const U: &str = "usage: entropy figure FILE XCOLUMN YCOLUMN[,YCOLUMN2...] --to NEW.svg|NEW.pdf|NEW.png [--error COLUMN[,COLUMN2...] | --mean sd|se|ci] [--line] [--fit] [--xlabel WORDS] [--ylabel WORDS] [--width 85] [--height 60] [--dpi 300]";
+    const U: &str = "usage: entropy figure FILE XCOLUMN YCOLUMN[,YCOLUMN2...] --to NEW.svg|NEW.pdf|NEW.png [--error COLUMN[,COLUMN2...] | --mean sd|se|ci] [--line] [--fit] [--right COLUMN] [--png NEW.png] [--title WORDS] [--xlabel WORDS] [--ylabel WORDS] [--width 85] [--height 60] [--dpi 300]";
     let (line, fit) = (args.iter().any(|a| a == "--line"), args.iter().any(|a| a == "--fit"));
     let rest: Vec<String> = args.iter().filter(|a| *a != "--line" && *a != "--fit").cloned().collect();
-    let (set, plain) = flags(&rest, &["--to", "--error", "--mean", "--xlabel", "--ylabel", "--width", "--height", "--dpi"]);
-    let ([file, x, y], Some(to)) = (plain.as_slice(), set.get("--to")) else { fail(U) };
-    let kind = ending(to);
-    if !matches!(kind.as_str(), "svg" | "pdf" | "png") {
-        fail("the figure ends in .svg, .pdf or .png");
-    }
-    crate::tidy_cli::free(Some(*to), file);
-    let (w, h, dpi) = (between(&set, "--width", 30., 400.).unwrap_or(85.) * MM, between(&set, "--height", 25., 400.).unwrap_or(60.) * MM, between(&set, "--dpi", 36., 2400.).unwrap_or(300.));
+    let known = [&SHARED[..], &["--dpi", "--error", "--mean", "--right"]].concat();
+    let (set, plain) = flags(&rest, &known);
+    let [file, x, y] = plain.as_slice() else { fail(U) };
+    let o = out(&set, file, U);
+    let (w, h) = (o.w, o.h);
+    let right = set.get("--right").copied().filter(|r| !r.is_empty());
     let ys = super::listed(y, U);
     let errors = set.get("--error").map_or(vec![], |e| super::listed(e, U));
     let mean = set.get("--mean").copied();
     if ys.len() > INKS.len() || !errors.is_empty() && (errors.len() != ys.len() || mean.is_some()) || mean.is_some_and(|m| !matches!(m, "sd" | "se" | "ci")) {
         fail(&format!("up to {} columns for y, and one --error column for each of them, or --mean sd, se or ci. {U}", INKS.len()));
     }
-    let wanted: Vec<&str> = std::iter::once(x.as_str()).chain(ys.iter().copied()).chain(errors.iter().copied()).collect();
+    if right.is_some() && (!errors.is_empty() || mean.is_some() || ys.len() >= INKS.len()) {
+        fail(&format!("--right takes one column, with no --error and no --mean, and at most {} columns on the left. {U}", INKS.len() - 1));
+    }
+    let wanted: Vec<&str> = std::iter::once(x.as_str()).chain(ys.iter().copied()).chain(errors.iter().copied()).chain(right).collect();
     let Some((s, ix)) = open_as(file, &wanted, false) else { return 5 };
     if let Some(c) = &s.changed {
         println!("note: this table was changed by Entropy ({c}).");
     }
     let xs = nums(&s, ix[0]);
     let (mut left, mut alone, mut series) = (0usize, 0usize, vec![]);
-    for k in 0..ys.len() {
-        let c = &s.columns[ix[1 + k]];
-        let v = nums(&s, ix[1 + k]);
+    // The column of the right axis comes last, and is the last series.
+    let on_left = ys.len();
+    for k in 0..on_left + usize::from(right.is_some()) {
+        let at = if k < on_left { 1 + k } else { wanted.len() - 1 };
+        let c = &s.columns[ix[at]];
+        let v = nums(&s, ix[at]);
         let err = (!errors.is_empty()).then(|| nums(&s, ix[1 + ys.len() + k]));
         let mut points: Vec<(f64, f64, Option<f64>)> = vec![];
         for r in 0..v.len() {
@@ -277,43 +551,54 @@ pub(super) fn figure(args: &[String]) -> i32 {
     }
     let all = || series.iter().flat_map(|s| s.points.iter());
     let (x0, x1) = roomy(all().map(|p| p.0));
-    let (y0, y1) = roomy(all().flat_map(|p| [p.1 - p.2.unwrap_or(0.), p.1 + p.2.unwrap_or(0.)]));
+    let span = |of: &[Series]| roomy(of.iter().flat_map(|s| s.points.iter()).flat_map(|p| [p.1 - p.2.unwrap_or(0.), p.1 + p.2.unwrap_or(0.)]));
+    let (y0, y1) = span(&series[..on_left]);
+    let (z0, z1) = if right.is_some() { span(&series[on_left..]) } else { (y0, y1) };
     let (tx, ty) = (ticks(x0, x1, 5.), ticks(y0, y1, 5.));
-    // The names of the ticks say as many digits as their step needs.
-    let named = |t: &[f64]| -> Vec<String> {
-        let step = if t.len() > 1 { t[1] - t[0] } else { 1. };
-        let far = t.iter().fold(0f64, |m, v| m.max(v.abs()));
-        if far >= 1e6 || step < 1e-5 { t.iter().map(|v| short(*v)).collect() } else { let d = (-step.log10().floor()).clamp(0., 8.) as usize; t.iter().map(|v| format!("{:.d$}", if *v == 0. { 0. } else { *v })).collect() }
-    };
-    let (nx, ny) = (named(&tx), named(&ty));
-    let size = 7.;
+    let tz = if right.is_some() { ticks(z0, z1, 5.) } else { vec![] };
+    let (nx, ny, nz) = (named(&tx), named(&ty), named(&tz));
+    let size = TICK;
+    let mut shapes = vec![];
+    let l = ny.iter().map(|n| wide(n, size)).fold(0., f64::max) + 20.;
+    let r = if right.is_some() { w - nz.iter().map(|n| wide(n, size)).fold(0., f64::max) - 20. } else { w - 8. };
+    let under = title(&mut shapes, &set, (l + r) / 2.);
     let key = if series.len() > 1 { 9. * series.len() as f64 + 2. } else { 0. };
-    let (l, t, r, b) = (ny.iter().map(|n| wide(n, size)).fold(0., f64::max) + 20., 6. + key, w - 8., h - 26.);
+    let (t, b) = (6. + under + key, h - 26.);
     if r - l < 30. || b - t < 25. {
         fail("the figure is too small for its axes. Give a larger --width or --height");
     }
-    let (px, py) = (|v: f64| l + (v - x0) / (x1 - x0) * (r - l), |v: f64| b - (v - y0) / (y1 - y0) * (b - t));
-    let black = INKS[0];
-    let mut shapes = vec![Shape::Line { points: vec![(l, t), (l, b), (r, b)], wide: 0.6, ink: black, dash: false }];
-    let words = |x: f64, y: f64, at: f64, size: f64, up: bool, words: &str| Shape::Text { x, y, at, size, up, words: words.to_string() };
+    let px = |v: f64| l + (v - x0) / (x1 - x0) * (r - l);
+    let on = |v: f64, from: f64, to: f64| b - (v - from) / (to - from) * (b - t);
+    shapes.push(stroke(vec![(l, t), (l, b), (r, b)]));
     for (v, n) in tx.iter().zip(&nx) {
-        shapes.push(Shape::Line { points: vec![(px(*v), b), (px(*v), b + 3.)], wide: 0.6, ink: black, dash: false });
+        shapes.push(stroke(vec![(px(*v), b), (px(*v), b + 3.)]));
         shapes.push(words(px(*v), b + 11., 0.5, size, false, n));
     }
     for (v, n) in ty.iter().zip(&ny) {
-        shapes.push(Shape::Line { points: vec![(l - 3., py(*v)), (l, py(*v))], wide: 0.6, ink: black, dash: false });
-        shapes.push(words(l - 5., py(*v) + 2.4, 1., size, false, n));
+        shapes.push(stroke(vec![(l - 3., on(*v, y0, y1)), (l, on(*v, y0, y1))]));
+        shapes.push(words(l - 5., on(*v, y0, y1) + 2.4, 1., size, false, n));
     }
     let xname = set.get("--xlabel").map_or_else(|| if s.columns[ix[0]].dates { format!("{}, seconds since the first", s.columns[ix[0]].name) } else { label(&s.columns[ix[0]]) }, |x| x.to_string());
-    let yname = set.get("--ylabel").map_or_else(|| series.iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", "), |y| y.to_string());
+    let yname = set.get("--ylabel").map_or_else(|| series[..on_left].iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", "), |y| y.to_string());
     shapes.push(words((l + r) / 2., h - 5., 0.5, 8., false, &xname));
     shapes.push(words(9., (t + b) / 2., 0.5, 8., true, &yname));
+    if right.is_some() {
+        shapes.push(stroke(vec![(r, t), (r, b)]));
+        for (v, n) in tz.iter().zip(&nz) {
+            shapes.push(stroke(vec![(r, on(*v, z0, z1)), (r + 3., on(*v, z0, z1))]));
+            shapes.push(words(r + 5., on(*v, z0, z1) + 2.4, 0., size, false, n));
+        }
+        shapes.push(words(w - 4., (t + b) / 2., 0.5, 8., true, &series[on_left].name));
+    }
     for (k, q) in series.iter().enumerate() {
         let ink = INKS[k];
+        let (from, to) = if k < on_left { (y0, y1) } else { (z0, z1) };
+        let py = |v: f64| on(v, from, to);
         if series.len() > 1 {
-            let y = 8. + 9. * k as f64;
+            let y = 8. + under + 9. * k as f64;
+            let side = if right.is_none() { "" } else if k < on_left { ", left axis" } else { ", right axis" };
             shapes.push(Shape::Dot { x: l + 6., y: y - 2.4, r: 1.8, ink, full: k % 2 == 0 });
-            shapes.push(words(l + 12., y, 0., size, false, &q.name));
+            shapes.push(words(l + 12., y, 0., size, false, &format!("{}{side}", q.name)));
         }
         if line && q.points.len() > 1 {
             shapes.push(Shape::Line { points: q.points.iter().map(|p| (px(p.0), py(p.1))).collect(), wide: 0.8, ink, dash: false });
@@ -341,13 +626,7 @@ pub(super) fn figure(args: &[String]) -> i32 {
         }
     }
     let page = Page { w, h, shapes };
-    let bytes = match kind.as_str() {
-        "svg" => svg(&page).into_bytes(),
-        "pdf" => pdf(&page).unwrap_or_else(|e| fail(&e)),
-        _ => png(&svg(&page), None, dpi).unwrap_or_else(|e| fail(&e)),
-    };
-    write(to, &bytes);
-    println!("Wrote {to}: {:.1} x {:.1} mm, {drawn} points{}.", w / MM, h / MM, if kind == "png" { format!(", {dpi} dots per inch") } else { ", lines and letters that stay sharp at every size".into() });
+    save(&o, &page, &format!("{drawn} points"));
     match mean {
         Some("sd") => println!("For the caption: means, with error bars of one standard deviation to each side."),
         Some("se") => println!("For the caption: means, with error bars of one standard error to each side."),
