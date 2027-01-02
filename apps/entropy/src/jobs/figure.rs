@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use crate::cli::{fail, flags};
+use crate::cli::{fail, flags, stopped_by_units};
 use crate::quality_cli::{label, nums, open_as, plural};
 use crate::sheet::short;
 
@@ -345,6 +345,17 @@ fn limits(set: &std::collections::HashMap<&str, &str>) -> (Option<f64>, Option<f
     (low, high)
 }
 
+/// Rows in different units cannot be held against a limit: with one the chart is not drawn, and this is true. Without one a note says it.
+fn units_apart(s: &crate::sheet::Sheet, c: &crate::sheet::Column, limited: bool) -> bool {
+    if limited {
+        return stopped_by_units(s, &[&c.name]);
+    }
+    if let Some(why) = s.mixed_units(c) {
+        println!("note: {why}");
+    }
+    false
+}
+
 /// A histogram as a chart: the bins of `entropy hist`, the counts from 0, and the limits as dashed lines.
 pub(super) fn histchart(args: &[String]) -> i32 {
     const U: &str = "usage: entropy histchart FILE COLUMN --to NEW.svg|NEW.pdf|NEW.png [--png NEW.png] [--bins N] [--lsl X] [--usl Y] [--title WORDS] [--xlabel WORDS] [--ylabel WORDS] [--width 85] [--height 60] [--dpi 300]";
@@ -360,8 +371,8 @@ pub(super) fn histchart(args: &[String]) -> i32 {
     }
     let c = &s.columns[ix[0]];
     let values = nums(&s, ix[0]);
-    if let Some(why) = s.mixed_units(c) {
-        println!("note: {why}");
+    if units_apart(&s, c, low.is_some() || high.is_some()) {
+        return 5;
     }
     let h = crate::histogram::histogram(values, c.odd, bins, None, None).unwrap_or_else(|e| fail(&e));
     let k = h.counts.len();
@@ -420,10 +431,10 @@ pub(super) fn boxchart(args: &[String]) -> i32 {
     if let Some(c) = &s.changed {
         println!("note: this table was changed by Entropy ({c}).");
     }
-    if let Some(why) = s.mixed_units(&s.columns[ix[0]]) {
-        println!("note: {why}");
-    }
     let p = crate::boxplot::boxplot(&s, ix[0], ix.get(1).copied()).unwrap_or_else(|e| fail(&e));
+    if units_apart(&s, &s.columns[ix[0]], low.is_some() || high.is_some()) {
+        return 5;
+    }
     let n = p.boxes.len();
     let (least, most) = p.span();
     let (y0, y1) = roomy([least, most].into_iter().chain(low).chain(high));

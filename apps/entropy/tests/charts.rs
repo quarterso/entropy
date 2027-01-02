@@ -91,6 +91,29 @@ fn a_box_chart_has_the_quartiles_by_hand() {
     assert!(svg.contains(">A<") && svg.contains(">B<") && svg.contains(">g<"), "{svg}");
 }
 
+/// 3.1 mA is over 2000 uA and 3.1 is under it. With a limit neither chart is drawn, as `entropy hist` judges nothing then. Without a
+/// limit the chart is drawn with a note, and the same rows in one unit are drawn with the limit.
+#[test]
+fn rows_in_two_units_are_not_drawn_with_a_limit() {
+    let d = folder("charts-units");
+    put(&d, "two.csv", "board,Iq,Iq_unit\n1,900,uA\n2,3.1,mA\n3,850,uA\n");
+    put(&d, "one.csv", "board,Iq,Iq_unit\n1,900,uA\n2,910,uA\n3,850,uA\n");
+    for chart in ["histchart", "boxchart"] {
+        for limit in ["--lsl", "--usl"] {
+            let (code, o, e) = entropy(&d, &[chart, "two.csv", "Iq", limit, "2000", "--to", "no.svg", "--png", "no.png"]);
+            assert_eq!(code, 5, "{chart} {limit}: {o}{e}");
+            assert!(o.contains("Not checked: Iq is not in one unit: the column Iq_unit gives") && !o.contains("Wrote"), "{chart} {limit}: {o}");
+            assert!(!d.join("no.svg").exists() && !d.join("no.png").exists(), "{chart} {limit}");
+        }
+        let to = format!("{chart}-two.svg");
+        let (code, o, e) = entropy(&d, &[chart, "two.csv", "Iq", "--to", &to]);
+        assert!(code == 0 && o.contains("note: Iq is not in one unit") && d.join(&to).exists(), "{chart}: {code} {o}{e}");
+        let to = format!("{chart}-one.svg");
+        let (code, o, e) = entropy(&d, &[chart, "one.csv", "Iq", "--usl", "2000", "--to", &to]);
+        assert!(code == 0 && o.contains("Dashed: the upper limit 2000.") && d.join(&to).exists(), "{chart}: {code} {o}{e}");
+    }
+}
+
 /// The left axis is for a (10 20 30), the right one for b (1000 3000 2000).
 #[test]
 fn a_second_y_axis_has_a_scale_of_its_own() {
